@@ -715,6 +715,35 @@ dialog#details{width:min(700px,100%)}
 .researchEmpty{background:var(--tint);padding:12px;border-radius:9px}
 @media(min-width:620px){.detailTabs{grid-template-columns:repeat(6,minmax(0,1fr))}.detailTabs button{font-size:.73rem}}
 @media(max-width:350px){.detailTabs button{font-size:.71rem;gap:3px}.detailTabs button svg{width:12px}}
+
+.reviewMode .pageHead .actions,.reviewMode .pageHead .dotSep{display:none}
+/* IPO Guru's authorised reviews embed; preserve its visible attribution. */
+.reviewSection{margin-top:20px;padding:20px;overflow:hidden}
+.reviewSection h2{font-size:1.15rem;margin:0 0 5px}
+.reviewSection p{font-size:.85rem;color:var(--muted);margin:0 0 14px}
+.reviewWidgetFrame{display:block;width:100%;max-width:480px;height:660px;border:0;border-radius:10px;background:var(--tint)}
+.reviewWidgetLayout{display:flex;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.reviewWidgetHelp{max-width:360px}
+.reviewWidgetHelp .inlineLink{display:inline-flex;margin:8px 0;font-size:.85rem}
+.reviewMini{display:inline-flex;align-items:center;gap:4px;margin-top:5px;padding:3px 7px;border:1px solid var(--line);border-radius:6px;color:var(--brand);font-size:.70rem;font-weight:600;line-height:1.35;text-align:left;max-width:100%;white-space:normal}
+.reviewMini:hover{background:var(--blue)}
+.reviewBadgeLine{display:flex;align-items:center;flex-wrap:wrap;gap:4px 6px;margin:4px 0;font-size:.69rem;line-height:1.3}
+.reviewBadge{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border:1px solid currentColor;border-radius:5px;font-size:.70rem;font-weight:700;line-height:1.3;white-space:nowrap}
+.reviewBadge.pos{color:var(--green);background:var(--greenBg);border-color:color-mix(in srgb,var(--green) 30%,transparent)}
+.reviewBadge.neg{color:var(--red);background:var(--redBg);border-color:color-mix(in srgb,var(--red) 30%,transparent)}
+.reviewBadge.neu{color:var(--muted);background:var(--tint);border-color:var(--line)}
+.reviewBadge:hover{text-decoration:underline}
+.reviewCredit{color:var(--sub);font-size:.69rem;white-space:nowrap;text-decoration:none}
+.reviewCredit:hover{text-decoration:underline}
+.reviewDate{font-size:.64rem;color:var(--muted);white-space:nowrap}
+.reviewLinkPanel .reviewBadgeLine{margin:10px 0}
+
+.reviewMini svg{flex-shrink:0}
+.reviewLinkPanel{padding:15px;background:var(--tint);border:1px solid var(--line);border-radius:10px;margin:12px 0}
+.reviewLinkPanel p{color:var(--sub);font-size:.84rem;line-height:1.55}
+.reviewLinkPanel .button{display:inline-flex;margin:5px 0}
+@media(min-width:620px){.detailTabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:650px){.reviewSection{padding:14px}.reviewWidgetLayout{gap:8px}}
 </style>
 
 </head>
@@ -726,6 +755,7 @@ dialog#details{width:min(700px,100%)}
         <a href="#overview" data-page="overview"><i data-icon="overview"></i>IPO Market</a>
         <a href="#watchlist" data-page="watchlist"><i data-icon="star"></i>Watchlist</a>
         <a href="#subscription" data-page="subscription">Subscription</a>
+        <a href="#reviews" data-page="reviews">IPO Reviews</a>
         <a href="#listed" data-page="listed">Listed</a>
         <a href="#calendar" data-page="calendar">Calendar</a>
         <a href="#archive" data-page="archive">IPO directory</a>
@@ -811,6 +841,18 @@ dialog#details{width:min(700px,100%)}
       <div class="boardEnd" id="boardEnd" hidden><span id="resultCount"></span><button class="textButton" id="clearAll" hidden>Clear filters</button></div>
     </section>
     <section id="extraContent" class="surface extraContent" hidden></section>
+    <section id="reviewsSection" class="surface reviewSection" aria-label="IPO reviews" hidden>
+      <h2>IPO Reviews · Analysts</h2>
+      <p>Live Mainboard analyst consensus and scores from IPO Guru. Card badges are dated snapshots, not live.</p>
+      <div class="reviewWidgetLayout">
+        <iframe id="reviewFrame" title="IPO reviews by IPO Guru" loading="lazy" class="reviewWidgetFrame" style="width:100%;max-width:480px;height:660px;border:0"></iframe>
+        <div class="reviewWidgetHelp">
+          <p>Select an IPO inside the widget to read its analyst verdicts and detailed reviews. Only open and upcoming issues covered by IPO Guru appear here.</p>
+          <a class="inlineLink" href="https://www.ipoguru.in/ipo-widgets" target="_blank" rel="noopener noreferrer">Data by IPO Guru ↗</a>
+          <p>Third-party analyst opinions are not investment advice or allotment predictions.</p>
+        </div>
+      </div>
+    </section>
     <footer>
       <span><i data-icon="info"></i>GMP is unofficial. ≈ indicates amounts estimated from the reported GMP percentage. A reported 0% does not guarantee a tradeable quote. Listing prices and profits are estimates before charges. Refund (est.) = allotment + 1 calendar day; actual date may differ.</span>
 
@@ -1308,7 +1350,7 @@ document.addEventListener('change',e=>{
 });
 function refreshExtra(){if(page==='listed')fetchMarket(marketBoard,true);else if(page==='archive')fetchArchive(true);else renderExtra()}
 
-const activePages=['overview','watchlist','calendar','subscription','listed','archive','allotment','learn'];
+const activePages=['overview','watchlist','calendar','subscription','listed','archive','allotment','learn','reviews'];
 let viewMode=read('displayMode.mainboard','cards')==='table'?'table':'cards';
 const getPage=()=>activePages.includes(location.hash.slice(1))?location.hash.slice(1):'overview';
 let pendingCalendarTab=null;
@@ -1329,6 +1371,7 @@ function theme(){
   $('themeToggle').innerHTML=icon(dark?'sun':'moon',19);
   $('themeToggle').title='Switch to '+(dark?'light':'dark')+' mode';
   $('themeToggle').setAttribute('aria-label',$('themeToggle').title);
+  if(!$('reviewsSection').hidden)syncReviewWidget();
 }
 $('themeToggle').onclick=()=>{
   const html=document.documentElement;
@@ -1417,14 +1460,56 @@ async function refresh(manual=false){
   }
 }
 $('refresh').onclick=()=>{refresh(true);if(extraPages.has(page))refreshExtra()};
+// Use the provider's published embed URL, not a scraped or copied score feed.
+function syncReviewWidget(){
+  const box=$('reviewsSection'),frame=$('reviewFrame');
+  if(!box||!frame||box.hidden)return;
+  const theme=document.documentElement.dataset.theme==='dark'?'dark':'light';
+  const src='https://www.ipoguru.in/widget/reviews?type=mainboard&rows=12&theme='+theme;
+  if(frame.getAttribute('src')!==src)frame.setAttribute('src',src);
+}
+function guruReviewUrl(r){
+  const slug=String(r?.href||'').match(/^\/ipo\/([a-z0-9]+(?:-[a-z0-9]+)*-ipo)\/\d+\/?$/)?.[1];
+  return slug&&r.category==='main'?'https://www.ipoguru.in/ipo-review/'+slug:null;
+}
+// Manually supplied review snapshot, not a live score feed.
+// Values transcribed from the user's screenshot on 24 Dec 2026.
+// Match the exact InvestorGain issue URL and opening date, not name alone.
+const REVIEW_SNAPSHOT_DATE='2026-12-24';
+const reviewSnapshots={
+ '/ipo/shriram-food-industry-ipo/1893/':{open:'2026-12-28',verdict:'Strictly Avoid',score:14},
+ '/ipo/supreet-chemicals-ipo/1882/':{open:'2026-12-22',verdict:'Strong Apply',score:90},
+ '/ipo/krishna-buildspace-ipo/2091/':{open:'2026-12-22',verdict:'Avoid',score:37},
+ '/ipo/sagar-defence-engineering-ipo/2387/':{open:'2026-12-22',verdict:'Apply',score:83}
+};
+function reviewSnapshot(r){
+ const x=reviewSnapshots[r?.href];
+ return x&&r.category==='main'&&r.open===x.open?x:null;
+}
+function reviewMini(r,inDetail=false){
+ const x=reviewSnapshot(r),url=guruReviewUrl(r)||'https://www.ipoguru.in/analyst',label=x?x.verdict+' · '+x.score+'/100':'Score unavailable',color=x?(/apply/i.test(x.verdict)?'pos':/avoid/i.test(x.verdict)?'neg':'neu'):'neu';
+ const title=x?'IPO Guru review snapshot from '+dateLabel(REVIEW_SNAPSHOT_DATE,true)+'. Not a live score.':'No verified score snapshot. Open IPO Guru for current reviews.';
+ const badge='<button type="button" class="reviewBadge '+color+'" data-issue="'+encode(r.id)+'" data-review="1" title="'+esc(title)+'">'+esc(label)+'</button>';
+ const linked=inDetail?'<a href="'+esc(url)+'" class="reviewBadge '+color+'" title="'+esc(title)+'" target="_blank" rel="noopener noreferrer">'+esc(label)+'</a>':badge;
+ return '<div class="reviewBadgeLine">'+linked+'<a class="reviewCredit" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">IPO Guru</a>'+(x?'<span class="reviewDate" title="Manually recorded, not live">Snapshot '+dateLabel(REVIEW_SNAPSHOT_DATE,true)+'</span>':'')+'</div>';
+}
+function reviewPanel(r){
+  const url=guruReviewUrl(r);
+  return '<h3>IPO Reviews</h3><div class="reviewLinkPanel"><strong>Analysts · '+esc(r.name)+'</strong>'+reviewMini(r,true)+'<p>See the published IPO Guru score, analyst consensus and individual broker verdicts, where covered.</p>'+(url?'<a class="button primary" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">IPO Guru review ↗</a>':'<a class="button primary" href="https://www.ipoguru.in/analyst" target="_blank" rel="noopener noreferrer">IPO Guru analysts ↗</a>')+'<p>The official live widget lists current Mainboard IPOs. Exact score availability depends on the source. <a href="#reviews" class="inlineLink">View live IPO Reviews →</a></p><p>Data by <a href="https://www.ipoguru.in/" target="_blank" rel="noopener noreferrer">IPO Guru</a>. Analyst opinions are not investment advice.</p></div>';
+}
 function renderPage(){
   for(const el of document.querySelectorAll('nav a')){
     if(el.dataset.page===page)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');
   }
-  const extra=extraPages.has(page);
-  $('board').hidden=extra;$('marketBar').hidden=extra;$('extraContent').hidden=!extra;$('summary').hidden=extra;
-  $('title').textContent=({overview:'Mainboard IPOs',watchlist:'Watchlist',calendar:'IPO Calendar',subscription:'Live subscription',listed:'Listed IPOs',archive:'IPO directory',allotment:'Check allotment',learn:'Investor toolkit'})[page];
-  $('subtitle').textContent=({overview:'Live Mainboard GMP · InvestorGain',watchlist:'Your saved IPOs',calendar:'Issue milestones',subscription:'Live subscription · click an IPO for details',listed:'Reported actual listing performance',archive:'Public IPO index',allotment:'Registrar links',learn:'Official resources and glossary'})[page];
+  const extra=extraPages.has(page),reviews=page==='reviews';
+  document.documentElement.classList.toggle('reviewMode',reviews);
+  $('board').hidden=extra||reviews;$('marketBar').hidden=extra||reviews;$('extraContent').hidden=!extra;$('summary').hidden=extra||reviews;
+  $('reviewsSection').hidden=page!=='overview'&&!reviews;syncReviewWidget();
+  $('feedStatus').hidden=reviews;$('timestamp').hidden=reviews;$('intervalText').hidden=reviews;
+  $('refresh').hidden=reviews;
+  $('title').textContent=({overview:'Mainboard IPOs',watchlist:'Watchlist',calendar:'IPO Calendar',subscription:'Live subscription',listed:'Listed IPOs',archive:'IPO directory',allotment:'Check allotment',learn:'Investor toolkit',reviews:'IPO Reviews'})[page];
+  $('subtitle').textContent=({overview:'Live Mainboard GMP · InvestorGain',watchlist:'Your saved IPOs',calendar:'Issue milestones',subscription:'Live subscription · click an IPO for details',listed:'Reported actual listing performance',archive:'Public IPO index',allotment:'Registrar links',learn:'Official resources and glossary',reviews:'Live analyst opinions · IPO Guru'})[page];
+  if(reviews){updateStatus();return;}
   if(extra){updateStatus();renderExtra();return;}
   $('watchLabel').hidden=page==='watchlist';$('sortLabel').hidden=page==='calendar';
   updateStatus();renderBoard();
@@ -1464,7 +1549,7 @@ const star=r=>{
   const marked=marks.has(r.id),title=(marked?'Remove from':'Add to')+' watchlist';
   return '<button class="iconButton starBtn'+(marked?' on':'')+'" data-star="'+encode(r.id)+'" aria-pressed="'+marked+'" title="'+title+'" aria-label="'+title+' · '+esc(r.name)+'">'+icon('star',19)+'</button>';
 };
-const company=r=>'<div class="item">'+logo(r)+'<div class="companyText"><button class="companyButton" data-issue="'+encode(r.id)+'" title="'+esc(r.name)+'">'+esc(r.name)+'</button><span class="sector" title="'+esc(r.sector)+'">'+esc(r.sector||r.market)+'</span></div></div>';
+const company=r=>'<div class="item">'+logo(r)+'<div class="companyText"><button class="companyButton" data-issue="'+encode(r.id)+'" title="'+esc(r.name)+'">'+esc(r.name)+'</button>'+reviewMini(r)+'<span class="sector" title="'+esc(r.sector)+'">'+esc(r.sector||r.market)+'</span>'+'</div></div>';
 const columns=[['companyCell','name','Company'],['statusCell',null,'Status'],['priceCell','price','Issue price'],['gmpCell','gmp','GMP'],['pctCell','pct','GMP %'],['estCell','est','Est. listing'],['profitCell','profit','Profit / lot'],['dateCell','listing','IPO timeline']];
 function miniTimeline(r){
   const today=dayKey();
@@ -1479,7 +1564,7 @@ function renderIpoCards(list){
  const id=encode(r.id),dates=dateLabel(r.open)+' – '+dateLabel(r.close),band=r.band?'₹'+r.band.replace(/\s*-\s*/,' – ₹'):money(r.price);
  const data=[['Price band',band],['Lot size',r.lot?nfmt.format(r.lot)+' shares':'—'],['Subscription',r.subscription||'—'],['Issue size',r.size||'—']];
  const timeline='<div class="cardTimeline" aria-label="IPO timeline">'+timelineFields.map(([key,label])=>'<div class="cardDate '+(r[key]&&r[key]<=dayKey()?'past':'')+'"><span>'+esc(label)+'</span><strong>'+dateLabel(r[key])+'</strong></div>').join('')+'</div>';
- return '<article class="ipoCard"><div class="ipoCardHead">'+logo(r)+'<div class="cardCompany"><button data-issue="'+id+'" class="companyButton">'+esc(r.name)+'</button><p>'+esc(r.market||'Mainboard')+' · '+esc(dates)+'</p></div>'+star(r)+'</div>'+
+ return '<article class="ipoCard"><div class="ipoCardHead">'+logo(r)+'<div class="cardCompany"><button data-issue="'+id+'" class="companyButton">'+esc(r.name)+'</button>'+reviewMini(r)+'<p>'+esc(r.market||'Mainboard')+' · '+esc(dates)+'</p>'+'</div>'+star(r)+'</div>'+
  '<div class="ipoCardMeta">'+status(r)+'<span>'+esc(r.sector||'Mainboard IPO')+'</span></div>'+
  '<div class="cardQuote"><div><span>Grey market premium</span><strong class="'+tone(r.gmp)+'">'+approxMoney(r.gmp,true,r.approx)+'</strong></div>'+chip(r)+'</div>'+
  '<div class="ipoFacts">'+data.map(([label,val])=>'<div><span>'+label+'</span><strong>'+esc(val)+'</strong></div>').join('')+'</div>'+
@@ -1541,7 +1626,7 @@ function empty(kind){
 }
 function renderBoard(){
   const cal=page==='calendar';
-  if(extraPages.has(page))return;
+  if(extraPages.has(page)||page==='reviews')return;
   const today=dayKey();
   const marketRows=rows;
   const historical=historyRows;
@@ -1605,6 +1690,7 @@ function toggleMark(id){
 document.addEventListener('click',e=>{
   const element=e.target;
   if(!element.closest('.popWrap'))closeFilters();
+  if(element.closest('a.reviewCredit'))return;
   const btn=element.closest('button');
   const d=btn?.dataset||{};
   if(d.view){viewMode=d.view==='table'?'table':'cards';save('displayMode.mainboard',viewMode);return renderBoard()}
@@ -1624,10 +1710,10 @@ document.addEventListener('click',e=>{
   if(d.action==='retry')return refresh(true);
   const id=d.issue||element.closest('[data-row]')?.dataset.row;
   if(d.detailtab){selectDetailTab(d.detailtab,true);return;}
-  if(id){trigger=btn||element.closest('[data-row]')?.querySelector('.companyButton');openIssue(decodeURIComponent(id),d.subscription||page==='subscription'?'subscription':'details')}
+  if(id){trigger=btn||element.closest('[data-row]')?.querySelector('.companyButton');openIssue(decodeURIComponent(id),d.review?'reviews':d.subscription||page==='subscription'?'subscription':'details')}
 });
 // Six accessible detail tabs, with factual public-source fields loaded separately.
-const detailTabs=[['subscription','Subscription','trending'],['details','IPO Details','info'],['lot','Lot Size','overview'],['reservation','Reservation','percent'],['financials','Financials','trending'],['valuations','Valuations','percent']];
+const detailTabs=[['subscription','Subscription','trending'],['details','IPO Details','info'],['lot','Lot Size','overview'],['reservation','Reservation','percent'],['financials','Financials','trending'],['valuations','Valuations','percent'],['reviews','IPO Reviews','info']];
 const researchCache=new Map(),researchPending=new Map(),researchErrors=new Map(),researchTry=new Map();
 let detailTab='details';
 function validateResearch(r,x,slug){
@@ -1755,6 +1841,7 @@ function renderDialog(){
     startPanel('reservation')+'<div id="researchReservation"></div></section>'+
     startPanel('financials')+'<div id="researchFinancials"></div></section>'+
     startPanel('valuations')+'<div id="researchValuations"></div></section>'+
+    startPanel('reviews')+reviewPanel(r)+'</section>'+
     '<p class="fineprint">Est. listing = issue price + GMP per share. The grey market is unofficial and the actual listing price may differ.</p></div>';
   $('dismiss').onclick=()=>dialog.close();
   $('lotQty').oninput=calculate;
