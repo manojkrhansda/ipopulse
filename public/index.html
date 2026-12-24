@@ -1504,7 +1504,7 @@ function renderPage(){
   const extra=extraPages.has(page),reviews=page==='reviews';
   document.documentElement.classList.toggle('reviewMode',reviews);
   $('board').hidden=extra||reviews;$('marketBar').hidden=extra||reviews;$('extraContent').hidden=!extra;$('summary').hidden=extra||reviews;
-  $('reviewsSection').hidden=page!=='overview'&&!reviews;syncReviewWidget();
+  $('reviewsSection').hidden=!reviews;syncReviewWidget();
   $('feedStatus').hidden=reviews;$('timestamp').hidden=reviews;$('intervalText').hidden=reviews;
   $('refresh').hidden=reviews;
   $('title').textContent=({overview:'Mainboard IPOs',watchlist:'Watchlist',calendar:'IPO Calendar',subscription:'Live subscription',listed:'Listed IPOs',archive:'IPO directory',allotment:'Check allotment',learn:'Investor toolkit',reviews:'IPO Reviews'})[page];
