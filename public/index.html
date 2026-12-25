@@ -744,6 +744,13 @@ dialog#details{width:min(700px,100%)}
 .reviewLinkPanel .button{display:inline-flex;margin:5px 0}
 @media(min-width:620px){.detailTabs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:650px){.reviewSection{padding:14px}.reviewWidgetLayout{gap:8px}}
+
+.activityNote{font-size:.78rem;color:var(--muted);margin:10px 2px 0;line-height:1.5}
+.activityTile .activityNext{display:block;font-size:.73rem;color:var(--brand);margin-top:5px;line-height:1.35;font-weight:600}
+.activityTile .activityNext.muted{color:var(--muted);font-weight:500}
+.calendarScope{border:1px solid var(--line);border-radius:9px;padding:9px 12px;font:inherit;font-size:.8rem;background:var(--panel);color:var(--ink);max-width:100%}
+.calendarNote{padding:12px 16px;font-size:.8rem;color:var(--muted);border-bottom:1px solid var(--line)}
+@media(max-width:650px){.calendarScope{width:100%}.activityTile{align-items:flex-start}}
 </style>
 
 </head>
@@ -791,6 +798,7 @@ dialog#details{width:min(700px,100%)}
       <div id="marketBar" class="marketBar">
       <div class="activityHeading"><h2>Today’s IPO activity</h2><a href="#calendar">View calendar <span aria-hidden="true">→</span></a></div>
       <div id="todayEvents" class="todayEvents"></div>
+      <p id="activityNote" class="activityNote" role="status"></p>
     </div>
     <section id="summary" class="summary" aria-label="GMP overview">
       <div class="surface loading"></div><div class="surface loading mix"></div>
@@ -799,6 +807,7 @@ dialog#details{width:min(700px,100%)}
       <div class="toolbar">
         <div id="tabs" class="tabs" role="group" aria-label="IPO status"></div>
         <div class="tools">
+          <select id="calendarScope" class="calendarScope" aria-label="Calendar date range" hidden><option value="upcoming">Upcoming (incl. today)</option><option value="today">Today only</option><option value="past">Past events</option><option value="all">All available dates</option></select>
           <label class="search"><i data-icon="search"></i><input type="search" id="search" autocomplete="off" placeholder="Search IPOs..." aria-label="Search IPOs"></label>
           <div id="viewSwitch" class="viewSwitch" role="group" aria-label="Display mode"><button data-view="cards" aria-label="Card view" title="Card view"><i data-icon="overview"></i></button><button data-view="table" aria-label="Table view" title="Table view"><i data-icon="list"></i></button></div>
           <div class="popWrap">
@@ -887,7 +896,7 @@ const str = v => typeof v === 'string' ? v.trim().slice(0,180) : '';
 const validDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10) === d;
 const isoDate = d => validDate(d) ? d : null;
 function allotmentDate(raw,close,listing) {
-  if(validDate(raw))return raw;
+  if(validDate(raw))return (!close||raw>=close)&&(!listing||raw<=listing)?raw:null;
   const match = /^(\d\d?)[ -]([a-zA-Z]{3})$/.exec(raw);
   if(!match || !close) return null;
   const m = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ').indexOf(match[2].toLowerCase())+1;
@@ -925,8 +934,29 @@ function feedValid(data) {
 }
 const round = n=>Math.round(n*100)/100;
 const issueId = href => typeof href==='string' ? /\/(\d+)\/?$/.exec(href)?.[1] : null;
+const canonicalIssueHref=href=>typeof href==='string'&&/^\/(?:ipo|gmp)\/[a-z0-9-]+\/\d+\/?$/i.test(href)?href.replace(/^\/gmp\//,'/ipo/').replace(/\/?$/,'/'):'';
+const identityKey=r=>issueId(r.href)||'name:'+subKey(r.name||r.company_short_name);
 function reportValid(data){
   return Array.isArray(data?.reportTableData) && ![0,'0',false].includes(data.msg);
+}
+function calendarReportRows(report){
+ if(!reportValid(report))return [];
+ const items=new Map();
+ for(const r of report.reportTableData){
+  const href=canonicalIssueHref(r['~urlrewrite_folder_name']);
+  const id=String(r['~id']??issueId(href)??'');
+  if(!href||id!==issueId(href))continue;
+  const item={company_short_name:str(r['~ipo_name']),href,ipo_category:str(r['~IPO_Category']||r['~ipo_category1']),
+   ipo_status:str(r['~ipo_status1']),ipo_price:r['Price (₹)'],historicalPct:num(r['~gmp_percent_calc']),
+   market_lot_size:r.Lot,open_date:r['~Srt_Open'],close_date:r['~Srt_Close'],allotment_date:r['~Srt_BoA_Dt'],
+   listing_date:r['~Str_Listing'],subscription:str(r.Sub),ipo_size:str(r['IPO Size']),pe:r['~P/E']};
+  if(!accept(item))continue;
+  const previous=items.get(id);
+  if(previous===null)continue;
+  if(previous&&JSON.stringify(previous)!==JSON.stringify(item)){items.set(id,null);continue;}
+  items.set(id,item);
+ }
+ return [...items.values()].filter(Boolean);
 }
 function combineFeeds(primary,report){
   const reportTime=sourceTime(report?.currentTime);
@@ -935,11 +965,15 @@ function combineFeeds(primary,report){
     const id=String(r['~id']??issueId(r['~urlrewrite_folder_name'])??'');
     if(/^\d+$/.test(id))byId.set(id,r);
   }
+  const calendarReport=calendarReportRows(report);
   return {...primary,reportTime:reportValid(report)?report.currentTime:null,
-    archiveReport:reportValid(report)?report.reportTableData.filter(r=>['IPO','MAINBOARD','MAINBOARDIPO'].includes(str(r['~IPO_Category']||r['~ipo_category1']).toUpperCase().replace(/[ -]/g,''))&&['LP','LN','L','LISTED'].includes(str(r['~ipo_status1']).toUpperCase())).map(r=>({company_short_name:str(r['~ipo_name']),href:str(r['~urlrewrite_folder_name']).replace(/^\/gmp\//,'/ipo/'),ipo_category:str(r['~IPO_Category']||r['~ipo_category1']),ipo_status:'Listed',ipo_price:r['Price (₹)'],historicalPct:num(r['~gmp_percent_calc']),market_lot_size:r.Lot,open_date:r['~Srt_Open'],close_date:r['~Srt_Close'],allotment_date:r['~Srt_BoA_Dt'],listing_date:r['~Str_Listing'],subscription:str(r.Sub),ipo_size:str(r['IPO Size'])})):[],
+    calendarReport,calendarReportTime:reportValid(report)?report.currentTime:null,
+    calendarReportComplete:reportValid(report)&&(!(Number(report.totalRecords)>report.reportTableData.length)),
+    calendarReportCached:false,
+    archiveReport:calendarReport.filter(r=>['LP','LN','L','LISTED'].includes(str(r.ipo_status).toUpperCase())).map(r=>({...r,ipo_status:'Listed'})),
     gmpList:primary.gmpList.filter(accept).map(row=>{
       const r=byId.get(issueId(row.href)||issueId(row.gmp_href));
-      if(!r||num(row.ipo_price)!==num(r['Price (₹)']))return row;
+      if(!r||num(row.ipo_price)!==num(r['Price (₹)'])||subKey(row.company_short_name)!==subKey(r['~ipo_name']))return row;
       const direct=num(row.gmp),directPct=num(row.gmp_perc);
       const reportedPct=num(r['~gmp_percent_calc']);
       const price=num(row.ipo_price);
@@ -948,7 +982,12 @@ function combineFeeds(primary,report){
       const pct=directPct??reportedPct;
       const useReport=direct==null&&directPct==null&&reportedPct!=null;
       const oldReport=reportTime&&sourceTime(primary.currentTime)&&reportTime<sourceTime(primary.currentTime)-3600000;
-      return {...row,ipo_status:row.ipo_status==='CT'&&r['~ipo_status1']==='C'?'C':row.ipo_status,subscription:row.subscription||(r.Sub&&r.Sub!=='-'?r.Sub:''),pe:r['~P/E'],market_lot_size:num(row.market_lot_size)||num(row.lot_size)||num(r.Lot)||null,
+      const newerSchedule=reportTime&&(!sourceTime(primary.currentTime)||reportTime>=sourceTime(primary.currentTime)-60000);
+      const schedule={};
+      for(const [dst,src] of [['open_date','~Srt_Open'],['close_date','~Srt_Close'],['allotment_date','~Srt_BoA_Dt'],['listing_date','~Str_Listing']]){
+        if(validDate(r[src])&&(newerSchedule||!validDate(row[dst])))schedule[dst]=r[src];
+      }
+      return {...row,...schedule,ipo_status:row.ipo_status==='CT'&&r['~ipo_status1']==='C'?'C':row.ipo_status,subscription:row.subscription||(r.Sub&&r.Sub!=='-'?r.Sub:''),pe:r['~P/E'],market_lot_size:num(row.market_lot_size)||num(row.lot_size)||num(r.Lot)||null,
         ...(direct==null&&pct!=null&&price>0&&(!useReport||!oldReport)?{
           gmp:round(price*pct/100),gmp_perc:pct,gmpApprox:true,
           gmpReport:useReport
@@ -964,11 +1003,13 @@ function normalise(data,metadata={},userLots={},today=dayKey(),includeListed=fal
   const items=new Map();
   for(const row of data.gmpList.filter(accept)){
     let name=str(row.company_short_name);
-    const href=/^\/ipo\/[a-z0-9-]+\/\d+\/?$/i.test(row.href)?row.href:'';
+    const href=canonicalIssueHref(row.href)||canonicalIssueHref(row.gmp_href);
     const id = href || 'name-'+name.toLowerCase();
     const logo=/^[\w.-]+\.(png|jpe?g|webp)$/i.test(row.logo_url)?row.logo_url:null;
-    const open=isoDate(row.open_date),close=isoDate(row.close_date),listing=isoDate(row.listing_date);
-    const allot=isoDate(row.allotment_date)||allotmentDate(str(row.allotment_dt),close,listing);
+    const open=isoDate(row.open_date);
+    const rawClose=isoDate(row.close_date),close=rawClose&&(!open||rawClose>=open)?rawClose:null;
+    const rawListing=isoDate(row.listing_date),listing=rawListing&&(!close||rawListing>=close)&&(!open||rawListing>=open)?rawListing:null;
+    const allot=allotmentDate(str(row.allotment_date),close,listing)||allotmentDate(str(row.allotment_dt),close,listing);
     const refund=refundDate(allot);
     const price = num(row.ipo_price)>0 ? num(row.ipo_price) : null;
     const rawGmp=num(row.gmp),givenPct=num(row.gmp_perc);
@@ -981,9 +1022,10 @@ function normalise(data,metadata={},userLots={},today=dayKey(),includeListed=fal
     const customLot=Number.isSafeInteger(userLots[id])&&userLots[id]>0?userLots[id]:null;
     const lot=trustedLot||customLot;
     const profit=lot && gmp!=null ? round(lot*gmp) : null;
-    const status=({LISTED:'Listed',LP:'Listed',LN:'Listed',L:'Listed',O:'Open',OPEN:'Open',CT:'Open',U:'Upcoming',UPCOMING:'Upcoming',C:'Closed',CLOSED:'Closed',LT:'Closed'})[str(row.ipo_status).toUpperCase()] ||
+    const sourceStatus=({LISTED:'Listed',LP:'Listed',LN:'Listed',L:'Listed',O:'Open',OPEN:'Open',CT:'Open',U:'Upcoming',UPCOMING:'Upcoming',C:'Closed',CLOSED:'Closed',LT:'Closed'})[str(row.ipo_status).toUpperCase()] ||
       (open&&open>today?'Upcoming':close&&close<today?'Closed':open&&close?'Open':'Other');
-    if(!includeListed&&(['L','LISTED','LP','LN'].includes(str(row.ipo_status).toUpperCase()) || (listing && listing<today)))continue;
+    const status=sourceStatus==='Listed'||(listing&&listing<today)?'Listed':open&&open>today?'Upcoming':close&&close<today?'Closed':sourceStatus;
+    if(!includeListed&&status==='Listed')continue;
     items.set(id,{name,href,id,price,gmp,pct,est,approx,gmpReport:!!row.gmpReport,open,close,listing,allot,refund,lot,profit,trustedLot,status,
       sector:str(row.company_sector).replace(/&amp;/g,'&'),size:str(row.ipo_size).replace(/&#8377;|&rupee;/g,'₹'),
       category:'main',allotUrl:safeAllotment(row.allotment_link),pe:num(row.pe),subscription:str(row.subscription),band:str(row.price_band),market:str(row.ipo_listing_at),
@@ -1353,12 +1395,12 @@ function refreshExtra(){if(page==='listed')fetchMarket(marketBoard,true);else if
 const activePages=['overview','watchlist','calendar','subscription','listed','archive','allotment','learn','reviews'];
 let viewMode=read('displayMode.mainboard','cards')==='table'?'table':'cards';
 const getPage=()=>activePages.includes(location.hash.slice(1))?location.hash.slice(1):'overview';
-let pendingCalendarTab=null;
+let pendingCalendarTab=null,calendarScope='upcoming';
 let page=getPage(),tab='all',premium='all',query='',order='pct:desc',watchOnly=false;
 let interval=Number(read('interval',60));
 if(![60,180,300,0].includes(interval))interval=60;
 let marks=new Set(read('watchlist',[])),customLots=read('lots',{}),issuers={};
-let feed=null,rows=[],historyRows=[],ready=false,busy=false,connected=false,lastRequest=0,lastDay=dayKey(),timer,toastTimer,selected,lotCount=1,trigger;
+let feed=null,rows=[],historyRows=[],scheduleRows=[],ready=false,busy=false,connected=false,lastRequest=0,lastDay=dayKey(),timer,toastTimer,selected,lotCount=1,trigger;
 const defaultOrder='pct:desc';
 const iconify=()=>document.querySelectorAll('i[data-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.icon)});
 iconify();
@@ -1418,7 +1460,25 @@ function updateStatus(){
 setInterval(updateStatus,30000);
 function rebuild(){
   rows=feed?normalise(feed,issuers,customLots):[];
-  historyRows=feed&&Array.isArray(feed.archiveReport)?normalise({gmpList:feed.archiveReport,msg:1},issuers,customLots,dayKey(),true):[];
+  const details=feed?normalise(feed,issuers,customLots,dayKey(),true):[];
+  const reportRows=feed&&(Array.isArray(feed.calendarReport)||Array.isArray(feed.archiveReport))?
+    normalise({gmpList:feed.calendarReport||feed.archiveReport,msg:1},issuers,customLots,dayKey(),true):[];
+  const all=new Map(reportRows.map(r=>[identityKey(r),r]));
+  const preferReport=!!feed?.calendarReportTime&&!feed.calendarReportCached&&(!sourceTime(feed.currentTime)||sourceTime(feed.calendarReportTime)>=sourceTime(feed.currentTime)-60000);
+  for(const r of details){
+    const key=identityKey(r),other=all.get(key);
+    if(other&&other.price===r.price&&subKey(other.name)===subKey(r.name)){
+      const merged={...r};
+      for(const [f] of timelineFields)if(other[f]&&(preferReport||!r[f]))merged[f]=other[f];
+      merged.refund=refundDate(merged.allot);
+      all.set(key,merged);
+    }else all.set(key,r);
+  }
+  scheduleRows=[...all.values()];
+  const activeIds=new Set(rows.map(identityKey));
+  historyRows=scheduleRows.filter(r=>!activeIds.has(identityKey(r)));
+  // Keep active card timelines consistent with the same deduplicated schedule.
+  rows=rows.map(r=>{const x=all.get(identityKey(r));return x?{...r,open:x.open,close:x.close,allot:x.allot,refund:x.refund,listing:x.listing}:r;});
   renderPage();
   if($('details').open) {
     if(selected){loadChit(selected);loadRetail(selected);loadResearch(selected)};
@@ -1443,15 +1503,26 @@ async function refresh(manual=false){
   }
   try{
     const [main,extra]=await Promise.allSettled([getJSON(endpoint),getJSON(reportEndpoint())]);
-    if(main.status!=='fulfilled'||!feedValid(main.value))throw Error('IPO index unavailable');
-    const primary=main.value,t=sourceTime(primary.currentTime);
-    if(old&&t&&t<old)throw Error('Source returned older index data');
+    const primary=main.status==='fulfilled'&&feedValid(main.value)?main.value:null;
     const report=extra.status==='fulfilled'&&reportValid(extra.value)?extra.value:null;
-    feed=combineFeeds(primary,report);connected=true;
+    const t=sourceTime(primary?.currentTime),oldCalendar=feed?.calendarReport||feed?.archiveReport||[];
+    const oldCalendarTime=feed?.calendarReportTime||feed?.reportTime||null;
+    const reportNew=report&&(!sourceTime(oldCalendarTime)||!sourceTime(report.currentTime)||sourceTime(report.currentTime)>=sourceTime(oldCalendarTime));
+    if(primary&&!(old&&t&&t<old)){
+      feed=combineFeeds(primary,reportNew?report:null);connected=true;
+      if(!reportNew){feed.calendarReport=oldCalendar;feed.calendarReportTime=oldCalendarTime;feed.calendarReportCached=true;
+         feed.archiveReport=oldCalendar.filter(r=>['LP','LN','L','LISTED'].includes(str(r.ipo_status).toUpperCase()));}
+    }else if(reportNew){
+      const schedule=combineFeeds({gmpList:[],msg:1},report);
+      feed={...(feed||{gmpList:[],msg:1}),calendarReport:schedule.calendarReport,calendarReportTime:schedule.calendarReportTime,
+          calendarReportComplete:schedule.calendarReportComplete,calendarReportCached:false,archiveReport:schedule.archiveReport};
+      connected=false;
+    }else throw Error('IPO index and calendar report unavailable');
     save('cache',feed);
-    if(manual)toast(report?'IPO data and GMP report checked':'IPO data loaded · GMP report unavailable');
+    if(manual)toast(connected&&reportNew?'IPO data and calendar checked':reportNew?'Calendar checked · GMP index unavailable':'IPO data checked · calendar report unavailable');
   }catch(error){
     connected=false;
+    if(feed)feed.calendarReportCached=true;
     console.warn('IPO Pulse refresh:',error);
     if(manual)toast(feed?'Showing last saved data':'Unable to connect to IPO feed');
   }finally{
@@ -1593,20 +1664,51 @@ function renderSubscriptionList(list){
  '<button class="companyButton" data-issue="'+encode(r.id)+'">'+esc(r.name)+'</button>','Mainboard',status(r),'<strong>'+esc(r.subscription||'—')+'</strong>',dateLabel(r.open),dateLabel(r.close)
  ]))+'<p class="extraNote">Totals from InvestorGain. Open any IPO for live Chittorgarh category breakdown and, for eligible mainboard IPOs, application-based chance.</p>';
 }
-function calendarEvents(group){
-  const events=[];
+function calendarEvents(group,scope='all',today=dayKey()){
+  const byEvent=new Map();
   for(const r of group)for(const [key,label] of timelineFields){
-    if(r[key])events.push({r,date:r[key],type:key,label});
+    const date=r[key];
+    if(!validDate(date))continue;
+    if(scope==='today'&&date!==today||scope==='upcoming'&&date<today||scope==='past'&&date>=today)continue;
+    const id=identityKey(r)+':'+key;
+    if(!byEvent.has(id))byEvent.set(id,{r,date,type:key,label});
   }
-  const today=dayKey();
-  return events.sort((a,b)=>Number(a.date<today)-Number(b.date<today)||a.date.localeCompare(b.date)||a.r.name.localeCompare(b.r.name));
+  return [...byEvent.values()].sort((a,b)=>(scope==='past'?b.date.localeCompare(a.date):a.date.localeCompare(b.date))||
+    timelineFields.findIndex(x=>x[0]===a.type)-timelineFields.findIndex(x=>x[0]===b.type)||a.r.name.localeCompare(b.r.name,'en-IN'));
+}
+function activityData(group,today=dayKey()){
+ const all=calendarEvents(group,'all',today);
+ return ['open','close','allot','listing'].map(type=>{
+   const count=all.filter(e=>e.type===type&&e.date===today).length;
+   const next=all.find(e=>e.type===type&&e.date>today)?.date||null;
+   return {type,count,next,nextCount:next?all.filter(e=>e.type===type&&e.date===next).length:0};
+ });
+}
+function calendarStatus(){
+ const indexTime=sourceTime(feed?.currentTime),reportTime=sourceTime(feed?.calendarReportTime);
+ const reportFresh=!!reportTime&&dayKey(new Date(reportTime))===dayKey()&&!feed?.calendarReportCached;
+ const indexFresh=!!indexTime&&dayKey(new Date(indexTime))===dayKey()&&connected;
+ const complete=reportFresh&&feed?.calendarReportComplete===true&&indexFresh;
+ const source=reportFresh||indexFresh;
+ return {complete,source,note:complete?'Schedule: InvestorGain index + report':source?'Partial schedule · one source unavailable or incomplete':feed?'Saved schedule · current data not verified':'Waiting for schedule data'};
+}
+function renderActivity(today){
+ const availability=calendarStatus(),data=activityData(scheduleRows,today),noToday=data.every(x=>!x.count);
+ $('todayEvents').innerHTML=data.map(({type,count,next,nextCount},i)=>{
+   const known=!!feed&&availability.complete,show=known?String(count):feed&&count>0?String(count):'—';
+   const scope=count>0?'today':'upcoming';
+   const nextText=next?'Next: '+dateLabel(next,true)+' · '+nextCount+' IPO'+(nextCount===1?'':'s'):'No upcoming date published';
+   return '<button class="activityTile" data-event-filter="'+type+'" data-event-scope="'+scope+'" title="'+esc(count?'Show today’s events':'Show upcoming events')+'"><span class="activityIcon eventIcon'+i+'">'+icon(['calendar','clock','check','trending'][i],19)+'</span><div><span>'+['Opening today','Closing today','Allotment today','Listing today'][i]+'</span><strong>'+show+'</strong><small class="activityNext'+(next?'':' muted')+'">'+(feed?esc(nextText):'Checking schedule…')+'</small></div>'+icon('chev',16)+'</button>';
+ }).join('');
+ const suffix=today==='2026-12-25'?' · Christmas (exchange holiday)':'';
+ $('activityNote').textContent=dateLabel(today,true)+', IST'+suffix+' · '+(availability.complete&&noToday?'No Mainboard IPO events scheduled today. ':'')+availability.note+'.'+(!availability.complete&&feed?' A dash means the full count could not be confirmed.':'');
 }
 function renderCalendar(events){
   const today=dayKey();
   let last='',html='';
   for(const {r,date,type,label} of events){
     if(date!==last){
-      if(date<today && (!last||last>=today))html+='<h2 class="calendarDay">Earlier dates</h2>';
+
       html+='<h2 class="calendarDay">'+indian(date,{weekday:'short'})+', '+dateLabel(date,true)+(date===today?'<span>Today</span>':'')+'</h2>';
       last=date;
     }
@@ -1630,8 +1732,9 @@ function renderBoard(){
   const today=dayKey();
   const marketRows=rows;
   const historical=historyRows;
-  const base=page==='watchlist'?[...marketRows,...historical].filter(r=>marks.has(r.id)):cal?[...marketRows,...historical]:marketRows;
-  $('todayEvents').innerHTML=['open','close','allot','listing'].map((k,i)=>'<button class="activityTile" data-event-filter="'+k+'" title="View '+['opening','closing','allotment','listing'][i]+' calendar dates"><span class="activityIcon eventIcon'+i+'">'+icon(['calendar','clock','check','trending'][i],19)+'</span><div><span>'+['Opening','Closing','Allotment','Listing'][i]+'</span><strong>'+[...marketRows,...historical].filter(r=>r[k]===today).length+'</strong></div>'+icon('chev',16)+'</button>').join('');
+  const base=page==='watchlist'?[...marketRows,...historical].filter(r=>marks.has(r.id)):cal?scheduleRows:marketRows;
+  renderActivity(today);
+  $('calendarScope').hidden=!cal;$('calendarScope').value=calendarScope;
   $('viewSwitch').hidden=cal||page==='subscription';
   document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===viewMode));
   $('board').classList.toggle('cardBoard',page!=='subscription'&&!cal&&viewMode==='cards');
@@ -1642,23 +1745,24 @@ function renderBoard(){
   if(premium==='unknown'&&!$('premium').querySelector('[value=unknown]'))$('premium').add(new Option('Unavailable','unknown'));
   $('premium').value=premium;$('sort').value=order;$('onlyWatch').checked=watchOnly;
   const filtered=base.filter(r=>(!watchOnly||marks.has(r.id))&&(premium==='all'||tone(r.gmp)===premium)&&[r.name,r.sector].join(' ').toLowerCase().includes(query.toLowerCase()));
-  const events=cal?calendarEvents(filtered):[];
-  const types=cal?[['all','All dates'],['open','Opens'],['close','Closes'],['allot','Allotment'],['refund','Refund'],['listing','Listing']]:[['all','All IPOs'],['Open','Open'],['Upcoming','Upcoming'],['Closed','Closed']];
+  const events=cal?calendarEvents(filtered,calendarScope,today):[];
+  const types=cal?[['all','All events'],['open','Opens'],['close','Closes'],['allot','Allotment'],['refund','Refund'],['listing','Listing']]:[['all','All IPOs'],['Open','Open'],['Upcoming','Upcoming'],['Closed','Closed']];
   const counts=key=>cal?events.filter(e=>key==='all'||e.type===key).length:filtered.filter(r=>key==='all'||r.status===key).length;
-  $('tabs').innerHTML=types.map(([key,name])=>'<button data-tab="'+key+'" aria-pressed="'+(tab===key)+'">'+name+(cal?'':'<span>'+counts(key)+'</span>')+'</button>').join('');
+  $('tabs').innerHTML=types.map(([key,name])=>'<button data-tab="'+key+'" aria-pressed="'+(tab===key)+'">'+name+('<span>'+counts(key)+'</span>')+'</button>').join('');
   $('results').setAttribute('aria-busy',!feed&&!ready);
   $('boardEnd').hidden=true;
   if(!feed){$('results').innerHTML=ready?empty('feed'):'<div class="center">Waiting for data…</div>';return}
   const items=cal?events.filter(e=>tab==='all'||e.type===tab):sorted(filtered.filter(r=>tab==='all'||r.status===tab),order);
   if(!items.length){
-    const kind=!rows.length?(!connected&&ready?'feed':'none'):!base.length?'watch':cal?'events':'search';
-    $('results').innerHTML=empty(kind);return;
+    const kind=cal?'events':!rows.length?(!connected&&ready?'feed':'none'):!base.length?'watch':'search';
+    $('results').innerHTML=cal?'<p class="calendarNote">'+esc(calendarStatus().note)+' · '+dateLabel(today,true)+' IST</p><div class="empty"><span class="icon">'+icon('calendar',26)+'</span><h2>'+(calendarScope==='today'?'No matching events today':'No matching calendar events')+'</h2><p>Choose another date range or event type.</p><button class="button" data-calendar-range="upcoming">Upcoming events</button></div>':empty(kind);return;
   }
-  $('results').innerHTML=cal?renderCalendar(items):page==='subscription'?renderSubscriptionList(items):viewMode==='cards'?renderIpoCards(items):renderTable(items);
+  $('results').innerHTML=cal?'<p class="calendarNote">'+esc(calendarStatus().note)+' · Dates in IST · Refund (est.) = allotment + 1 calendar day</p>'+renderCalendar(items):page==='subscription'?renderSubscriptionList(items):viewMode==='cards'?renderIpoCards(items):renderTable(items);
   $('boardEnd').hidden=false;$('clearAll').hidden=!isFiltered&&!query&&tab==='all'&&order===defaultOrder;
   $('resultCount').textContent=cal?items.length+' events · Indian Standard Time':'Showing '+items.length+' of '+base.length+' IPO'+(base.length===1?'':'s');
 }
 function resetFilters(){
+  if(page==='calendar')calendarScope='upcoming';
   watchOnly=false;query='';$('search').value='';order=defaultOrder;tab='all';premium='all';
   renderBoard();
 }
@@ -1674,11 +1778,12 @@ $('premium').onchange=e=>{premium=e.target.value;renderBoard()};
 $('sort').onchange=e=>{order=e.target.value;renderBoard()};
 $('onlyWatch').onchange=e=>{watchOnly=e.target.checked;renderBoard()};
 $('search').oninput=e=>{query=e.target.value.trim();renderBoard()};
+$('calendarScope').onchange=e=>{calendarScope=['today','upcoming','past','all'].includes(e.target.value)?e.target.value:'upcoming';renderBoard()};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('filters').hidden){closeFilters();$('filterBtn').focus()}});
 document.addEventListener('focusin',e=>{if(!e.target.closest('.popWrap'))closeFilters()});
 window.addEventListener('hashchange',()=>{
   page=getPage();extraQuery='';if($('details').open)$('details').close();
-  resetFilters();if(page==='calendar'&&pendingCalendarTab){tab=pendingCalendarTab;pendingCalendarTab=null;}renderPage();window.scrollTo(0,0);
+  resetFilters();if(page==='calendar'&&pendingCalendarTab){tab=pendingCalendarTab.type;calendarScope=pendingCalendarTab.scope;pendingCalendarTab=null;}renderPage();window.scrollTo(0,0);
 });
 function toggleMark(id){
   const already=marks.has(id);
@@ -1694,7 +1799,8 @@ document.addEventListener('click',e=>{
   const btn=element.closest('button');
   const d=btn?.dataset||{};
   if(d.view){viewMode=d.view==='table'?'table':'cards';save('displayMode.mainboard',viewMode);return renderBoard()}
-  if(d.eventFilter){if(page==='calendar'){tab=d.eventFilter;renderBoard();}else{pendingCalendarTab=d.eventFilter;location.hash='calendar'}return}
+  if(d.calendarRange){calendarScope=d.calendarRange;tab='all';renderBoard();return}
+  if(d.eventFilter){const scope=d.eventScope==='today'?'today':'upcoming';if(page==='calendar'){tab=d.eventFilter;calendarScope=scope;renderBoard();}else{pendingCalendarTab={type:d.eventFilter,scope};location.hash='calendar'}return}
   if(d.star)return toggleMark(decodeURIComponent(d.star));
   if(d.tab){tab=d.tab;return renderBoard()}
   if(d.tone){premium=premium===d.tone?'all':d.tone;tab='all';renderBoard();return}
@@ -1915,7 +2021,7 @@ async function run(){
     "logo": "silverton-industries-logo.png"
   }
 };
-  feed=feedValid(cached)?cached:null;
+  feed=feedValid(cached)?{...cached,calendarReportCached:true}:null;
   // Paint the last valid saved response immediately, even if it is older.
   if(feed)rebuild();
   await refresh();
